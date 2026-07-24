@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Voice Over App</title>
+    <style>
+      :root {
+        --bg: #f4f6fb;
+        --surface: #ffffff;
+        --text: #1f2937;
+        --muted: #6b7280;
+        --accent: #0f766e;
+        --accent-dark: #115e59;
+        --border: #d1d5db;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Segoe UI", Tahoma, sans-serif;
+        background: radial-gradient(circle at top left, #dbeafe, var(--bg));
+        color: var(--text);
+      }
+
+      .container {
+        width: min(900px, 92vw);
+        margin: 2rem auto;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 1.25rem;
+        box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+      }
+
+      h1 {
+        margin: 0 0 0.35rem;
+      }
+
+      .sub {
+        margin: 0 0 1rem;
+        color: var(--muted);
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.9rem;
+      }
+
+      .full {
+        grid-column: 1 / -1;
+      }
+
+      label {
+        display: block;
+        margin-bottom: 0.4rem;
+        font-weight: 600;
+      }
+
+      textarea,
+      select,
+      input[type="range"],
+      button {
+        width: 100%;
+      }
+
+      textarea,
+      select {
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 0.75rem;
+        font-size: 1rem;
+      }
+
+      textarea {
+        resize: vertical;
+        min-height: 220px;
+      }
+
+      .slider-value {
+        color: var(--muted);
+        font-size: 0.92rem;
+      }
+
+      button {
+        border: none;
+        border-radius: 10px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 1rem;
+        padding: 0.85rem 1rem;
+        cursor: pointer;
+      }
+
+      button:disabled {
+        opacity: 0.65;
+        cursor: not-allowed;
+      }
+
+      button:hover:not(:disabled) {
+        background: var(--accent-dark);
+      }
+
+      #status {
+        min-height: 1.2rem;
+        color: var(--muted);
+      }
+
+      #downloadLink {
+        display: inline-block;
+        margin-top: 0.8rem;
+        color: var(--accent-dark);
+        text-decoration: none;
+        font-weight: 600;
+      }
+
+      @media (max-width: 760px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="container">
+      <h1>Voice Over App</h1>
+      <p class="sub">Paste your script, pick a voice, and generate an MP3 voice-over.</p>
+
+      <div class="grid">
+        <section class="full">
+          <label for="scriptInput">Script</label>
+          <textarea id="scriptInput" placeholder="Type or paste your script here..."></textarea>
+        </section>
+
+        <section>
+          <label for="voiceSelect">Voice</label>
+          <select id="voiceSelect"></select>
+        </section>
+
+        <section>
+          <label for="rateRange">Rate <span id="rateValue" class="slider-value">{{ default_rate }}%</span></label>
+          <input id="rateRange" type="range" min="-50" max="50" value="{{ default_rate }}" />
+        </section>
+
+        <section>
+          <label for="pitchRange">Pitch <span id="pitchValue" class="slider-value">{{ default_pitch }}Hz</span></label>
+          <input id="pitchRange" type="range" min="-50" max="50" value="{{ default_pitch }}" />
+        </section>
+
+        <section>
+          <label for="volumeRange">Volume <span id="volumeValue" class="slider-value">{{ default_volume }}%</span></label>
+          <input id="volumeRange" type="range" min="-50" max="50" value="{{ default_volume }}" />
+        </section>
+
+        <section class="full">
+          <button id="generateBtn" type="button">Generate Voice Over</button>
+        </section>
+
+        <section class="full">
+          <p id="status"></p>
+          <audio id="audioPlayer" controls style="width: 100%; display: none"></audio>
+          <a id="downloadLink" href="#" style="display: none">Download MP3</a>
+        </section>
+      </div>
+    </main>
+
+    <script>
+      const voiceSelect = document.getElementById("voiceSelect");
+      const scriptInput = document.getElementById("scriptInput");
+      const generateBtn = document.getElementById("generateBtn");
+      const statusText = document.getElementById("status");
+      const audioPlayer = document.getElementById("audioPlayer");
+      const downloadLink = document.getElementById("downloadLink");
+
+      const rateRange = document.getElementById("rateRange");
+      const pitchRange = document.getElementById("pitchRange");
+      const volumeRange = document.getElementById("volumeRange");
+
+      const rateValue = document.getElementById("rateValue");
+      const pitchValue = document.getElementById("pitchValue");
+      const volumeValue = document.getElementById("volumeValue");
+      const preferredVoices = {{ preferred_voices | tojson }};
+
+      function syncSliderLabels() {
+        rateValue.textContent = `${Number(rateRange.value)}%`;
+        pitchValue.textContent = `${Number(pitchRange.value)}Hz`;
+        volumeValue.textContent = `${Number(volumeRange.value)}%`;
+      }
+
+      async function loadVoices() {
+        statusText.textContent = "Loading voices...";
+        try {
+          const response = await fetch("/api/voices");
+          if (!response.ok) throw new Error("Failed to fetch voices");
+
+          const voices = await response.json();
+          voiceSelect.innerHTML = "";
+
+          voices.forEach((voice) => {
+            const opt = document.createElement("option");
+            opt.value = voice.ShortName;
+            opt.textContent = `${voice.ShortName} (${voice.Gender}, ${voice.Locale})`;
+            voiceSelect.appendChild(opt);
+          });
+
+          const preferredVoice = preferredVoices.find((voiceName) =>
+            voices.some((voice) => voice.ShortName === voiceName),
+          );
+          if (preferredVoice) {
+            voiceSelect.value = preferredVoice;
+          }
+
+          statusText.textContent = `Loaded ${voices.length} voices.`;
+        } catch (error) {
+          statusText.textContent = `Could not load voices: ${error.message}`;
+        }
+      }
+
+      async function generateVoiceOver() {
+        const text = scriptInput.value.trim();
+        if (!text) {
+          statusText.textContent = "Enter a script first.";
+          return;
+        }
+
+        generateBtn.disabled = true;
+        statusText.textContent = "Generating audio...";
+        audioPlayer.style.display = "none";
+        downloadLink.style.display = "none";
+
+        try {
+          const response = await fetch("/api/generate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text,
+              voice: voiceSelect.value,
+              rate: Number(rateRange.value),
+              pitch: Number(pitchRange.value),
+              volume: Number(volumeRange.value),
+            }),
+          });
+
+          const payload = await response.json();
+          if (!response.ok) {
+            throw new Error(payload.detail || "Generation failed");
+          }
+
+          audioPlayer.src = `${payload.audio_url}?t=${Date.now()}`;
+          audioPlayer.style.display = "block";
+
+          downloadLink.href = payload.download_url;
+          downloadLink.style.display = "inline-block";
+
+          statusText.textContent = "Voice-over generated.";
+        } catch (error) {
+          statusText.textContent = `Error: ${error.message}`;
+        } finally {
+          generateBtn.disabled = false;
+        }
+      }
+
+      rateRange.addEventListener("input", syncSliderLabels);
+      pitchRange.addEventListener("input", syncSliderLabels);
+      volumeRange.addEventListener("input", syncSliderLabels);
+      generateBtn.addEventListener("click", generateVoiceOver);
+
+      syncSliderLabels();
+      loadVoices();
+    </script>
+  </body>
+</html>
